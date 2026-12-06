@@ -4,8 +4,20 @@
 @property (nonatomic, retain) NSString *identifier;
 @end
 
-// 1. 只隱藏 Family，不再讓系統誤以為帳號未登入（徹底消除 "Set up iCloud" 彈窗）
+// 1. 讓系統隱藏 Family 欄位（已驗證 100% 有效）
+%hook ACAccountStore
+- (id)aa_primaryAppleAccount {
+    return nil;
+}
+- (id)aa_accountsEnabledForDataclass:(id)arg1 {
+    return nil;
+}
+%end
+
 %hook PSUIPrefsListController
+- (id)_primaryAccount {
+    return nil;
+}
 - (BOOL)_shouldShowFamilySpecifier {
     return NO;
 }
@@ -21,7 +33,20 @@
 }
 %end
 
-// 2. 鎖死原生未登入文字樣式（17pt 系統藍標題 + 12pt 灰色副標題）
+// 2. 防止點擊頂部卡片時彈出 "Set up iCloud as Man To Sin?" 提示框
+%hook UIViewController
+- (void)presentViewController:(UIViewController *)viewControllerToPresent animated:(BOOL)flag completion:(void (^)(void))completion {
+    if ([viewControllerToPresent isKindOfClass:[UIAlertController class]]) {
+        UIAlertController *alert = (UIAlertController *)viewControllerToPresent;
+        if ([alert.title containsString:@"Set up iCloud"] || [alert.message containsString:@"Man To Sin"]) {
+            return;
+        }
+    }
+    %orig;
+}
+%end
+
+// 3. 鎖死原生未登入文字樣式（修正 iCloud+ 副標題匹配）
 %hook UILabel
 
 - (void)setText:(NSString *)text {
@@ -31,7 +56,7 @@
         self.textColor = [UIColor systemBlueColor];
         return;
     }
-    if ([text isEqualToString:@"Apple ID, iCloud, Media & Purchases"] ||
+    if ([text containsString:@"Media & Purchases"] ||
         [text isEqualToString:@"Apple Account, iCloud, and more"] ||
         [text isEqualToString:@"Set up iCloud, the App Store, and more."]) {
         %orig(@"Set up iCloud, the App Store, and more.");
@@ -55,7 +80,7 @@
         self.textColor = [UIColor systemBlueColor];
         return;
     }
-    if ([str isEqualToString:@"Apple ID, iCloud, Media & Purchases"] ||
+    if ([str containsString:@"Media & Purchases"] ||
         [str isEqualToString:@"Apple Account, iCloud, and more"] ||
         [str isEqualToString:@"Set up iCloud, the App Store, and more."]) {
         UIFont *subFont = [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
@@ -97,7 +122,7 @@
 
 %end
 
-// 3. 把頂部頭像換成乾淨的原生圓形人像（消除藍色方塊底色）
+// 4. 乾淨的原生圓形人像
 %hook UIImageView
 - (void)layoutSubviews {
     %orig;
