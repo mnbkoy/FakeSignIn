@@ -1,5 +1,14 @@
 #import <UIKit/UIKit.h>
 
+@interface AAUIProfileSummaryCell : UITableViewCell
+@end
+
+@interface PSSpecifier : NSObject
+@property (nonatomic, retain) NSString *identifier;
+@property (nonatomic, retain) NSString *name;
+- (id)propertyForKey:(NSString *)key;
+@end
+
 // 1. 讓系統設定主流程與 Family 模組認為未登入
 %hook ACAccountStore
 - (id)aa_primaryAppleAccount {
@@ -19,7 +28,7 @@
 }
 %end
 
-// 2. 過濾 Family 並把頂部卡片的快取名稱與副標題替換成原生未登入文字
+// 2. 過濾 Family 並替換頂部卡片快取文字
 %hook PSSpecifier
 - (NSString *)identifier {
     NSString *orig = %orig;
@@ -31,7 +40,6 @@
 
 - (NSString *)name {
     NSString *orig = %orig;
-    // 把頂部帳號名稱替換為未登入提示（同時兼容 APPLE_ACCOUNT 與你的原顯示名稱）
     if ([self.identifier isEqualToString:@"APPLE_ACCOUNT"] || [orig isEqualToString:@"Man To Sin"]) {
         return @"Sign in to your iPad";
     }
@@ -48,7 +56,7 @@
 }
 %end
 
-// 3. 把頂部卡片的文字顏色與副標題直接套用未登入樣式
+// 3. 把頂部卡片標題染成系統藍色並更新副標題
 %hook AAUIProfileSummaryCell
 - (void)layoutSubviews {
     %orig;
