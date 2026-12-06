@@ -3,46 +3,42 @@
 @interface PSSpecifier : NSObject
 @property (nonatomic, retain) NSString *identifier;
 @property (nonatomic, retain) NSString *name;
+- (id)propertyForKey:(NSString *)key;
 @end
 
-// 1. 阻擋 Family 載入
+// 1. 安全過濾 Specifiers 陣列（絕不單獨修改 numberOfRowsInSection，徹底杜絕行數不一致閃退）
+static NSArray *FilterFamilySpecifiers(NSArray *specs) {
+    if (!specs) return specs;
+    NSMutableArray *filtered = [NSMutableArray array];
+    for (PSSpecifier *spec in specs) {
+        NSString *ident = spec.identifier ?: @"";
+        NSString *nm = spec.name ?: @"";
+        id idProp = [spec propertyForKey:@"id"];
+        NSString *idStr = [idProp isKindOfClass:[NSString class]] ? idProp : @"";
+        
+        if ([ident rangeOfString:@"FAMILY" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [idStr rangeOfString:@"FAMILY" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [nm isEqualToString:@"Family"]) {
+            continue;
+        }
+        [filtered addObject:spec];
+    }
+    return filtered;
+}
+
 %hook PSUIPrefsListController
 - (NSMutableArray *)specifiers {
-    NSMutableArray *specs = %orig;
-    if (specs) {
-        NSMutableArray *filtered = [NSMutableArray array];
-        for (PSSpecifier *spec in specs) {
-            NSString *ident = spec.identifier ?: @"";
-            NSString *nm = spec.name ?: @"";
-            if (![ident containsString:@"FAMILY"] && ![ident containsString:@"family"] && ![nm isEqualToString:@"Family"]) {
-                [filtered addObject:spec];
-            }
-        }
-        return filtered;
+    NSArray *orig = %orig;
+    if (orig) {
+        NSMutableArray *res = [FilterFamilySpecifiers(orig) mutableCopy];
+        [self setValue:res forKey:@"_specifiers"];
+        return res;
     }
-    return specs;
+    return %orig;
 }
+
 - (BOOL)_shouldShowFamilySpecifier {
     return NO;
-}
-
-// 關鍵修復：直接讓頂部 Apple ID 區塊（Section 0）只回傳 1 行，自動恢復底部圓角並消除多餘空白與分隔線！
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    NSInteger rows = %orig;
-    if (section == 0 && rows == 2) {
-        return 1;
-    }
-    return rows;
-}
-%end
-
-%hook PSSpecifier
-- (NSString *)identifier {
-    NSString *orig = %orig;
-    if ([orig containsString:@"FAMILY"] || [orig containsString:@"family"]) {
-        return @"HIDDEN_FAMILY";
-    }
-    return orig;
 }
 %end
 
