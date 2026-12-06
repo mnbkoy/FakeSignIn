@@ -5,7 +5,7 @@
 @property (nonatomic, retain) NSString *name;
 @end
 
-// 1. 同時從 Specifier 層與 Family 載入器雙重阻擋 Family 欄位
+// 1. 阻擋 Family 載入
 %hook PSUIPrefsListController
 - (NSMutableArray *)specifiers {
     NSMutableArray *specs = %orig;
@@ -25,6 +25,15 @@
 - (BOOL)_shouldShowFamilySpecifier {
     return NO;
 }
+
+// 關鍵修復：直接讓頂部 Apple ID 區塊（Section 0）只回傳 1 行，自動恢復底部圓角並消除多餘空白與分隔線！
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    NSInteger rows = %orig;
+    if (section == 0 && rows == 2) {
+        return 1;
+    }
+    return rows;
+}
 %end
 
 %hook PSSpecifier
@@ -37,47 +46,7 @@
 }
 %end
 
-// 2. 在 UITableView 層級直接把動態插入的 "Family" 整格高度歸零並隱藏
-static BOOL CellContainsFamily(UITableViewCell *cell) {
-    if (!cell) return NO;
-    if ([cell.textLabel.text isEqualToString:@"Family"]) return YES;
-    for (UIView *v in cell.contentView.subviews) {
-        if ([v isKindOfClass:[UILabel class]] && [((UILabel *)v).text isEqualToString:@"Family"]) {
-            return YES;
-        }
-        for (UIView *sub in v.subviews) {
-            if ([sub isKindOfClass:[UILabel class]] && [((UILabel *)sub).text isEqualToString:@"Family"]) {
-                return YES;
-            }
-        }
-    }
-    return NO;
-}
-
-%hook UITableView
-- (UITableViewCell *)cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell = %orig;
-    if (CellContainsFamily(cell)) {
-        cell.hidden = YES;
-        cell.clipsToBounds = YES;
-    }
-    return cell;
-}
-%end
-
-%hook UITableViewCell
-- (void)layoutSubviews {
-    %orig;
-    if (CellContainsFamily(self)) {
-        self.hidden = YES;
-        CGRect f = self.frame;
-        f.size.height = 0;
-        self.frame = f;
-    }
-}
-%end
-
-// 3. 鎖死原生未登入文字樣式
+// 2. 鎖死原生未登入文字樣式
 %hook UILabel
 
 - (void)setText:(NSString *)text {
@@ -153,7 +122,7 @@ static BOOL CellContainsFamily(UITableViewCell *cell) {
 
 %end
 
-// 4. 鎖死左側頂部頭像為預設灰色圓形人像（點擊也絕不露餡）
+// 3. 鎖死左側頂部頭像為預設灰色圓形人像（點擊也絕不露餡）
 %hook UIImageView
 
 - (void)setImage:(UIImage *)image {
