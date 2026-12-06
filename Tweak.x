@@ -6,20 +6,11 @@
 - (id)propertyForKey:(NSString *)key;
 @end
 
-// 輔助函式：判斷某個 View 是否位於頂部的 Apple ID 卡片 (AAUIProfileSummaryCell) 內部
-static BOOL IsInsideProfileSummaryCell(UIView *view) {
-    UIView *curr = view;
-    while (curr) {
-        NSString *clsName = NSStringFromClass([curr class]);
-        if ([clsName containsString:@"ProfileSummaryCell"] || [clsName containsString:@"AAUIProfile"]) {
-            return YES;
-        }
-        curr = curr.superview;
-    }
-    return NO;
-}
+@interface PSTableCell : UITableViewCell
+@property (nonatomic, retain) PSSpecifier *specifier;
+@end
 
-// 輔助函式：產生乾淨的原生未登入灰色圓形頭像
+// 產生乾淨的原生未登入灰色圓形頭像
 static UIImage *GetNativeLoggedOutAvatar(void) {
     static UIImage *cachedAvatar = nil;
     if (!cachedAvatar) {
@@ -30,7 +21,7 @@ static UIImage *GetNativeLoggedOutAvatar(void) {
 }
 
 // ==========================================
-// 1. 通用隱藏 Family（動態插入 + 初始載入雙重攔截）
+// 1. 通用隱藏 Family
 // ==========================================
 static BOOL IsFamilySpecifier(PSSpecifier *spec) {
     if (!spec) return NO;
@@ -100,140 +91,74 @@ static NSArray *FilterFamilySpecifiers(NSArray *specs) {
 %end
 
 // ==========================================
-// 2. 通用文字替換（不寫死任何名字，所有人都適用）
+// 2. 精準鎖定頂部 APPLE_ACCOUNT 卡片（通用、無閃爍、不誤傷）
 // ==========================================
-static BOOL IsSubtitleText(NSString *str) {
-    if (!str) return NO;
-    return ([str containsString:@"iCloud"] ||
-            [str containsString:@"Media & Purchases"] ||
-            [str containsString:@"App Store"] ||
-            [str isEqualToString:@"Set up iCloud, the App Store, and more."]);
+static BOOL IsAppleAccountCell(PSTableCell *cell, PSSpecifier *spec) {
+    if (!spec) spec = cell.specifier;
+    if (spec) {
+        NSString *ident = spec.identifier ?: @"";
+        id idProp = [spec propertyForKey:@"id"];
+        NSString *idStr = [idProp isKindOfClass:[NSString class]] ? idProp : @"";
+        if ([ident isEqualToString:@"APPLE_ACCOUNT"] ||
+            [idStr isEqualToString:@"APPLE_ACCOUNT"] ||
+            [ident containsString:@"APPLE_ACCOUNT"]) {
+            return YES;
+        }
+    }
+    NSString *clsName = NSStringFromClass([cell class]);
+    if ([clsName containsString:@"ProfileSummary"] || [clsName containsString:@"AppleAccount"]) {
+        return YES;
+    }
+    return NO;
 }
 
-%hook UILabel
-
-- (void)setText:(NSString *)text {
-    if (text.length > 0 && IsInsideProfileSummaryCell(self)) {
-        if (IsSubtitleText(text)) {
-            %orig(@"Set up iCloud, the App Store, and more.");
-            self.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
-            self.textColor = [UIColor secondaryLabelColor];
-        } else {
-            // 只要在頂部卡片內且不是副標題，無論用戶叫什麼名字，一律變成藍色登入提示！
-            %orig(@"Sign in to your iPad");
-            self.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular];
-            self.textColor = [UIColor systemBlueColor];
+// 遞迴修改卡片內部的文字與頭像
+static void ApplyFakeSignInToView(UIView *view) {
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:[UILabel class]]) {
+            UILabel *lbl = (UILabel *)sub;
+            NSString *txt = lbl.text ?: @"";
+            if (txt.length > 0) {
+                if ([txt containsString:@"iCloud"] ||
+                    [txt containsString:@"Media & Purchases"] ||
+                    [txt containsString:@"App Store"] ||
+                    [txt isEqualToString:@"Set up iCloud, the App Store, and more."]) {
+                    lbl.text = @"Set up iCloud, the App Store, and more.";
+                    lbl.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
+                    lbl.textColor = [UIColor secondaryLabelColor];
+                } else {
+                    lbl.text = @"Sign in to your iPad";
+                    lbl.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular];
+                    lbl.textColor = [UIColor systemBlueColor];
+                }
+            }
+        } else if ([sub isKindOfClass:[UIImageView class]]) {
+            UIImageView *iv = (UIImageView *)sub;
+            // 排除右側小箭頭 (寬度通常 < 20)，只換大頭像
+            if (iv.bounds.size.width >= 35 || iv.image.size.width >= 35) {
+                iv.image = GetNativeLoggedOutAvatar();
+                iv.tintColor = [UIColor systemGrayColor];
+                iv.backgroundColor = [UIColor clearColor];
+                iv.layer.cornerRadius = 0;
+            }
         }
-        return;
+        ApplyFakeSignInToView(sub);
     }
+}
+
+%hook PSTableCell
+
+- (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier {
     %orig;
-}
-
-- (void)setAttributedText:(NSAttributedString *)attributedText {
-    NSString *str = attributedText.string;
-    if (str.length > 0 && IsInsideProfileSummaryCell(self)) {
-        if (IsSubtitleText(str)) {
-            UIFont *subFont = [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
-            NSMutableAttributedString *newAttr = [[NSMutableAttributedString alloc] initWithString:@"Set up iCloud, the App Store, and more." attributes:@{
-                NSForegroundColorAttributeName: [UIColor secondaryLabelColor],
-                NSFontAttributeName: subFont
-            }];
-            %orig(newAttr);
-            self.font = subFont;
-            self.textColor = [UIColor secondaryLabelColor];
-        } else {
-            UIFont *nativeFont = [UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular];
-            NSMutableAttributedString *newAttr = [[NSMutableAttributedString alloc] initWithString:@"Sign in to your iPad" attributes:@{
-                NSForegroundColorAttributeName: [UIColor systemBlueColor],
-                NSFontAttributeName: nativeFont
-            }];
-            %orig(newAttr);
-            self.font = nativeFont;
-            self.textColor = [UIColor systemBlueColor];
-        }
-        return;
+    if (IsAppleAccountCell(self, specifier)) {
+        ApplyFakeSignInToView(self.contentView);
     }
-    %orig;
-}
-
-- (void)setTextColor:(UIColor *)color {
-    if (IsInsideProfileSummaryCell(self)) {
-        if ([self.text isEqualToString:@"Sign in to your iPad"]) {
-            %orig([UIColor systemBlueColor]);
-            return;
-        }
-        if ([self.text isEqualToString:@"Set up iCloud, the App Store, and more."]) {
-            %orig([UIColor secondaryLabelColor]);
-            return;
-        }
-    }
-    %orig;
-}
-
-- (void)setFont:(UIFont *)font {
-    if (IsInsideProfileSummaryCell(self)) {
-        if ([self.text isEqualToString:@"Sign in to your iPad"]) {
-            %orig([UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular]);
-            return;
-        }
-        if ([self.text isEqualToString:@"Set up iCloud, the App Store, and more."]) {
-            %orig([UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular]);
-            return;
-        }
-    }
-    %orig;
-}
-
-%end
-
-// ==========================================
-// 3. 精準頭像鎖定（只限頂部卡片，絕不誤傷 Gmail/iCloud Drive，且初始化即生效無閃爍）
-// ==========================================
-%hook UIImageView
-
-- (instancetype)initWithImage:(UIImage *)image {
-    UIImageView *iv = %orig;
-    if (iv && IsInsideProfileSummaryCell(iv)) {
-        iv.image = GetNativeLoggedOutAvatar();
-        iv.tintColor = [UIColor systemGrayColor];
-    }
-    return iv;
-}
-
-- (void)didMoveToSuperview {
-    %orig;
-    if (IsInsideProfileSummaryCell(self) && self.bounds.size.width >= 40) {
-        self.image = GetNativeLoggedOutAvatar();
-        self.tintColor = [UIColor systemGrayColor];
-        self.backgroundColor = [UIColor clearColor];
-    }
-}
-
-- (void)setImage:(UIImage *)image {
-    if (IsInsideProfileSummaryCell(self) && (self.bounds.size.width >= 40 || self.bounds.size.width == 0)) {
-        UIImage *avatar = GetNativeLoggedOutAvatar();
-        if (avatar) {
-            %orig(avatar);
-            self.tintColor = [UIColor systemGrayColor];
-            self.backgroundColor = [UIColor clearColor];
-            return;
-        }
-    }
-    %orig;
 }
 
 - (void)layoutSubviews {
     %orig;
-    if (IsInsideProfileSummaryCell(self) && self.bounds.size.width >= 40) {
-        UIImage *avatar = GetNativeLoggedOutAvatar();
-        if (avatar && self.image != avatar) {
-            [self setImage:avatar];
-        }
-        self.tintColor = [UIColor systemGrayColor];
-        self.backgroundColor = [UIColor clearColor];
-        if (self.superview) {
-            self.superview.backgroundColor = [UIColor clearColor];
-        }
+    if (IsAppleAccountCell(self, self.specifier)) {
+        ApplyFakeSignInToView(self.contentView);
     }
 }
 
