@@ -4,49 +4,28 @@
 @property (nonatomic, retain) NSString *identifier;
 @end
 
-// 1. 讓系統隱藏 Family 欄位
-%hook ACAccountStore
-- (id)aa_primaryAppleAccount {
-    return nil;
-}
-- (id)aa_accountsEnabledForDataclass:(id)arg1 {
-    return nil;
-}
-%end
-
+// 1. 不再修改 ACAccountStore，確保你的 iCloud 與 Media & Purchases 100% 正常可用！
+// 直接從設定主列表的 specifiers 陣列中把 FAMILY 整行移除
 %hook PSUIPrefsListController
-- (id)_primaryAccount {
-    return nil;
+- (NSMutableArray *)specifiers {
+    NSMutableArray *specs = %orig;
+    if (specs) {
+        NSMutableArray *filtered = [NSMutableArray array];
+        for (PSSpecifier *spec in specs) {
+            if (![spec.identifier isEqualToString:@"FAMILY"]) {
+                [filtered addObject:spec];
+            }
+        }
+        return filtered;
+    }
+    return specs;
 }
 - (BOOL)_shouldShowFamilySpecifier {
     return NO;
 }
 %end
 
-%hook PSSpecifier
-- (NSString *)identifier {
-    NSString *orig = %orig;
-    if ([orig isEqualToString:@"FAMILY"]) {
-        return @"HIDDEN_FAMILY";
-    }
-    return orig;
-}
-%end
-
-// 2. 防止點擊頂部卡片時彈出 "Set up iCloud as Man To Sin?" 提示框
-%hook UIViewController
-- (void)presentViewController:(UIViewController *)viewControllerToPresent animated:(BOOL)flag completion:(void (^)(void))completion {
-    if ([viewControllerToPresent isKindOfClass:[UIAlertController class]]) {
-        UIAlertController *alert = (UIAlertController *)viewControllerToPresent;
-        if ([alert.title containsString:@"Set up iCloud"] || [alert.message containsString:@"Man To Sin"]) {
-            return;
-        }
-    }
-    %orig;
-}
-%end
-
-// 3. 鎖死原生未登入文字樣式
+// 2. 鎖死原生未登入文字樣式（僅針對主畫面頂部欄位，不影響右側 Media & Purchases）
 %hook UILabel
 
 - (void)setText:(NSString *)text {
@@ -56,9 +35,9 @@
         self.textColor = [UIColor systemBlueColor];
         return;
     }
-    if ([text containsString:@"Media & Purchases"] ||
-        [text isEqualToString:@"Apple Account, iCloud, and more"] ||
-        [text isEqualToString:@"Set up iCloud, the App Store, and more."]) {
+    if ([text isEqualToString:@"Apple ID, iCloud+, Media & Purchases"] ||
+        [text isEqualToString:@"Apple ID, iCloud, Media & Purchases"] ||
+        [text isEqualToString:@"Apple Account, iCloud, and more"]) {
         %orig(@"Set up iCloud, the App Store, and more.");
         self.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
         self.textColor = [UIColor secondaryLabelColor];
@@ -80,9 +59,9 @@
         self.textColor = [UIColor systemBlueColor];
         return;
     }
-    if ([str containsString:@"Media & Purchases"] ||
-        [str isEqualToString:@"Apple Account, iCloud, and more"] ||
-        [str isEqualToString:@"Set up iCloud, the App Store, and more."]) {
+    if ([str isEqualToString:@"Apple ID, iCloud+, Media & Purchases"] ||
+        [str isEqualToString:@"Apple ID, iCloud, Media & Purchases"] ||
+        [str isEqualToString:@"Apple Account, iCloud, and more"]) {
         UIFont *subFont = [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
         NSMutableAttributedString *newAttr = [[NSMutableAttributedString alloc] initWithString:@"Set up iCloud, the App Store, and more." attributes:@{
             NSForegroundColorAttributeName: [UIColor secondaryLabelColor],
@@ -122,7 +101,7 @@
 
 %end
 
-// 4. 從源頭攔截 setImage:，無論點擊、按住或返回，真實頭像都永遠無法被設上去
+// 3. 鎖死左側頂部頭像為預設灰色圓形人像（點擊也絕不露餡）
 %hook UIImageView
 
 - (void)setImage:(UIImage *)image {
