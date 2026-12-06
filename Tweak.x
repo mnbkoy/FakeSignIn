@@ -4,7 +4,7 @@
 @property (nonatomic, retain) NSString *identifier;
 @end
 
-// 1. 讓系統隱藏 Family 欄位（已驗證 100% 有效）
+// 1. 讓系統隱藏 Family 欄位
 %hook ACAccountStore
 - (id)aa_primaryAppleAccount {
     return nil;
@@ -46,7 +46,7 @@
 }
 %end
 
-// 3. 鎖死原生未登入文字樣式（修正 iCloud+ 副標題匹配）
+// 3. 鎖死原生未登入文字樣式
 %hook UILabel
 
 - (void)setText:(NSString *)text {
@@ -122,22 +122,39 @@
 
 %end
 
-// 4. 乾淨的原生圓形人像
+// 4. 從源頭攔截 setImage:，無論點擊、按住或返回，真實頭像都永遠無法被設上去
 %hook UIImageView
-- (void)layoutSubviews {
-    %orig;
-    if (self.bounds.size.width >= 54 && self.bounds.size.width <= 66 &&
-        self.bounds.size.height >= 54 && self.bounds.size.height <= 66) {
+
+- (void)setImage:(UIImage *)image {
+    if (self.bounds.size.width >= 50 && self.bounds.size.width <= 70 &&
+        self.bounds.size.height >= 50 && self.bounds.size.height <= 70) {
         UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:54 weight:UIImageSymbolWeightRegular];
         UIImage *avatar = [UIImage systemImageNamed:@"person.crop.circle.fill" withConfiguration:config];
         if (avatar) {
-            self.image = avatar;
+            %orig(avatar);
             self.tintColor = [UIColor systemGrayColor];
             self.backgroundColor = [UIColor clearColor];
-            if (self.superview) {
-                self.superview.backgroundColor = [UIColor clearColor];
-            }
+            return;
+        }
+    }
+    %orig;
+}
+
+- (void)layoutSubviews {
+    %orig;
+    if (self.bounds.size.width >= 50 && self.bounds.size.width <= 70 &&
+        self.bounds.size.height >= 50 && self.bounds.size.height <= 70) {
+        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:54 weight:UIImageSymbolWeightRegular];
+        UIImage *avatar = [UIImage systemImageNamed:@"person.crop.circle.fill" withConfiguration:config];
+        if (avatar && self.image != avatar) {
+            [self setImage:avatar];
+        }
+        self.tintColor = [UIColor systemGrayColor];
+        self.backgroundColor = [UIColor clearColor];
+        if (self.superview) {
+            self.superview.backgroundColor = [UIColor clearColor];
         }
     }
 }
+
 %end
