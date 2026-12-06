@@ -6,25 +6,65 @@
 - (id)propertyForKey:(NSString *)key;
 @end
 
-// 1. 安全過濾 Specifiers 陣列（絕不單獨修改 numberOfRowsInSection，徹底杜絕行數不一致閃退）
+static BOOL IsFamilySpecifier(PSSpecifier *spec) {
+    if (!spec) return NO;
+    NSString *ident = spec.identifier ?: @"";
+    NSString *nm = spec.name ?: @"";
+    id idProp = [spec propertyForKey:@"id"];
+    NSString *idStr = [idProp isKindOfClass:[NSString class]] ? idProp : @"";
+    return ([ident rangeOfString:@"FAMILY" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [idStr rangeOfString:@"FAMILY" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [nm isEqualToString:@"Family"]);
+}
+
 static NSArray *FilterFamilySpecifiers(NSArray *specs) {
     if (!specs) return specs;
     NSMutableArray *filtered = [NSMutableArray array];
     for (PSSpecifier *spec in specs) {
-        NSString *ident = spec.identifier ?: @"";
-        NSString *nm = spec.name ?: @"";
-        id idProp = [spec propertyForKey:@"id"];
-        NSString *idStr = [idProp isKindOfClass:[NSString class]] ? idProp : @"";
-        
-        if ([ident rangeOfString:@"FAMILY" options:NSCaseInsensitiveSearch].location != NSNotFound ||
-            [idStr rangeOfString:@"FAMILY" options:NSCaseInsensitiveSearch].location != NSNotFound ||
-            [nm isEqualToString:@"Family"]) {
-            continue;
+        if (!IsFamilySpecifier(spec)) {
+            [filtered addObject:spec];
         }
-        [filtered addObject:spec];
     }
     return filtered;
 }
+
+// 1. 同時攔截「初始載入」與「非同步動態插入」的 Family Specifier（不改 ACAccountStore，保證功能完整且圓角自然閉合）
+%hook PSListController
+
+- (void)insertSpecifier:(PSSpecifier *)specifier afterSpecifier:(PSSpecifier *)afterSpecifier animated:(BOOL)animated {
+    if (IsFamilySpecifier(specifier)) return;
+    %orig;
+}
+
+- (void)insertSpecifier:(PSSpecifier *)specifier afterSpecifierID:(NSString *)afterID animated:(BOOL)animated {
+    if (IsFamilySpecifier(specifier)) return;
+    %orig;
+}
+
+- (void)insertSpecifier:(PSSpecifier *)specifier atIndex:(NSInteger)index animated:(BOOL)animated {
+    if (IsFamilySpecifier(specifier)) return;
+    %orig;
+}
+
+- (void)insertContiguousSpecifiers:(NSArray *)specifiers afterSpecifier:(PSSpecifier *)afterSpecifier animated:(BOOL)animated {
+    NSArray *filtered = FilterFamilySpecifiers(specifiers);
+    if (filtered.count == 0) return;
+    %orig(filtered, afterSpecifier, animated);
+}
+
+- (void)insertContiguousSpecifiers:(NSArray *)specifiers afterSpecifierID:(NSString *)afterID animated:(BOOL)animated {
+    NSArray *filtered = FilterFamilySpecifiers(specifiers);
+    if (filtered.count == 0) return;
+    %orig(filtered, afterID, animated);
+}
+
+- (void)insertContiguousSpecifiers:(NSArray *)specifiers atIndex:(NSInteger)index animated:(BOOL)animated {
+    NSArray *filtered = FilterFamilySpecifiers(specifiers);
+    if (filtered.count == 0) return;
+    %orig(filtered, index, animated);
+}
+
+%end
 
 %hook PSUIPrefsListController
 - (NSMutableArray *)specifiers {
