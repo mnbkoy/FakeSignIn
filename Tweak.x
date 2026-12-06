@@ -31,7 +31,7 @@ static NSArray *FilterFamilySpecifiers(NSArray *specs) {
     NSArray *orig = %orig;
     if (orig) {
         NSMutableArray *res = [FilterFamilySpecifiers(orig) mutableCopy];
-        [self setValue:res forKey:@"_specifiers"];
+        [(id)self setValue:res forKey:@"_specifiers"];
         return res;
     }
     return %orig;
