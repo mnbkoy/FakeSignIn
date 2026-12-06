@@ -1,9 +1,0 @@
-Package: com.custom.fakesignin
-Name: FakeSignIn
-Version: 1.0.0
-Architecture: iphoneos-arm64
-Description: Pretend Settings top Apple ID cell as Sign in button and hide Family.
-Maintainer: Custom
-Author: Custom
-Section: Tweaks
-Depends: mobilesubstrate
