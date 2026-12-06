@@ -2,17 +2,19 @@
 
 @interface PSSpecifier : NSObject
 @property (nonatomic, retain) NSString *identifier;
+@property (nonatomic, retain) NSString *name;
 @end
 
-// 1. 不再修改 ACAccountStore，確保你的 iCloud 與 Media & Purchases 100% 正常可用！
-// 直接從設定主列表的 specifiers 陣列中把 FAMILY 整行移除
+// 1. 同時從 Specifier 層與 Family 載入器雙重阻擋 Family 欄位
 %hook PSUIPrefsListController
 - (NSMutableArray *)specifiers {
     NSMutableArray *specs = %orig;
     if (specs) {
         NSMutableArray *filtered = [NSMutableArray array];
         for (PSSpecifier *spec in specs) {
-            if (![spec.identifier isEqualToString:@"FAMILY"]) {
+            NSString *ident = spec.identifier ?: @"";
+            NSString *nm = spec.name ?: @"";
+            if (![ident containsString:@"FAMILY"] && ![ident containsString:@"family"] && ![nm isEqualToString:@"Family"]) {
                 [filtered addObject:spec];
             }
         }
@@ -25,7 +27,57 @@
 }
 %end
 
-// 2. 鎖死原生未登入文字樣式（僅針對主畫面頂部欄位，不影響右側 Media & Purchases）
+%hook PSSpecifier
+- (NSString *)identifier {
+    NSString *orig = %orig;
+    if ([orig containsString:@"FAMILY"] || [orig containsString:@"family"]) {
+        return @"HIDDEN_FAMILY";
+    }
+    return orig;
+}
+%end
+
+// 2. 在 UITableView 層級直接把動態插入的 "Family" 整格高度歸零並隱藏
+static BOOL CellContainsFamily(UITableViewCell *cell) {
+    if (!cell) return NO;
+    if ([cell.textLabel.text isEqualToString:@"Family"]) return YES;
+    for (UIView *v in cell.contentView.subviews) {
+        if ([v isKindOfClass:[UILabel class]] && [((UILabel *)v).text isEqualToString:@"Family"]) {
+            return YES;
+        }
+        for (UIView *sub in v.subviews) {
+            if ([sub isKindOfClass:[UILabel class]] && [((UILabel *)sub).text isEqualToString:@"Family"]) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+%hook UITableView
+- (UITableViewCell *)cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = %orig;
+    if (CellContainsFamily(cell)) {
+        cell.hidden = YES;
+        cell.clipsToBounds = YES;
+    }
+    return cell;
+}
+%end
+
+%hook UITableViewCell
+- (void)layoutSubviews {
+    %orig;
+    if (CellContainsFamily(self)) {
+        self.hidden = YES;
+        CGRect f = self.frame;
+        f.size.height = 0;
+        self.frame = f;
+    }
+}
+%end
+
+// 3. 鎖死原生未登入文字樣式
 %hook UILabel
 
 - (void)setText:(NSString *)text {
@@ -101,7 +153,7 @@
 
 %end
 
-// 3. 鎖死左側頂部頭像為預設灰色圓形人像（點擊也絕不露餡）
+// 4. 鎖死左側頂部頭像為預設灰色圓形人像（點擊也絕不露餡）
 %hook UIImageView
 
 - (void)setImage:(UIImage *)image {
