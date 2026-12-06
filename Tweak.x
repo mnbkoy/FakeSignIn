@@ -4,20 +4,8 @@
 @property (nonatomic, retain) NSString *identifier;
 @end
 
-// 1. 隱藏 Family 與真實頭像
-%hook ACAccountStore
-- (id)aa_primaryAppleAccount {
-    return nil;
-}
-- (id)aa_accountsEnabledForDataclass:(id)arg1 {
-    return nil;
-}
-%end
-
+// 1. 只隱藏 Family，不再讓系統誤以為帳號未登入（徹底消除 "Set up iCloud" 彈窗）
 %hook PSUIPrefsListController
-- (id)_primaryAccount {
-    return nil;
-}
 - (BOOL)_shouldShowFamilySpecifier {
     return NO;
 }
@@ -33,7 +21,7 @@
 }
 %end
 
-// 2. 鎖死「Sign in to your iPad」與副標題的原生字體、大小與顏色，防止系統改回大白字
+// 2. 鎖死原生未登入文字樣式（17pt 系統藍標題 + 12pt 灰色副標題）
 %hook UILabel
 
 - (void)setText:(NSString *)text {
@@ -83,7 +71,6 @@
     %orig;
 }
 
-// 防止系統在排版後把顏色覆蓋回白色
 - (void)setTextColor:(UIColor *)color {
     if ([self.text isEqualToString:@"Sign in to your iPad"]) {
         %orig([UIColor systemBlueColor]);
@@ -96,7 +83,6 @@
     %orig;
 }
 
-// 防止系統把字體改回 22pt 大字
 - (void)setFont:(UIFont *)font {
     if ([self.text isEqualToString:@"Sign in to your iPad"]) {
         %orig([UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular]);
@@ -111,19 +97,21 @@
 
 %end
 
-// 3. 把頂部預設灰色人像換成原生系統藍色 person.crop.circle.fill 圖示
+// 3. 把頂部頭像換成乾淨的原生圓形人像（消除藍色方塊底色）
 %hook UIImageView
 - (void)layoutSubviews {
     %orig;
-    // 頂部帳號頭像尺寸通常在 55x55 ~ 65x65 之間
     if (self.bounds.size.width >= 54 && self.bounds.size.width <= 66 &&
         self.bounds.size.height >= 54 && self.bounds.size.height <= 66) {
-        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:56 weight:UIImageSymbolWeightRegular];
+        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:54 weight:UIImageSymbolWeightRegular];
         UIImage *avatar = [UIImage systemImageNamed:@"person.crop.circle.fill" withConfiguration:config];
         if (avatar) {
             self.image = avatar;
-            self.tintColor = [UIColor systemBlueColor];
+            self.tintColor = [UIColor systemGrayColor];
             self.backgroundColor = [UIColor clearColor];
+            if (self.superview) {
+                self.superview.backgroundColor = [UIColor clearColor];
+            }
         }
     }
 }
